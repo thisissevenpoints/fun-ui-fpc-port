@@ -5,6 +5,7 @@
 // framing, compression and binary-safe transfer.
 
 use 'lib-ui.fun';
+use 'lib-base64.fun';
 use 'lib-zlib.fun';
 use 'lib-async.fun';
 
@@ -15,14 +16,33 @@ var MSG_BINARY  = 3;
 var MSG_FCAL_RESULT = 5;       // fCAL result callback
 var WMX_Async   = 0x765;
 
-var @libwv2dll;
+var @libwv2dll = 'libwv2.dll';
+
+var _ui2form = nil;
+
+fun Ui2WndProc(hwnd, msg, wp, lp)
+  result = false;
+  if _ui2form <> nil then
+    case msg is
+      when 0x765 do
+        result = _ui2form['onEvent'](hwnd, wp, lp, 0);
+      when 0x10 do
+        _ui2form.OnClose();
+      when 5 do
+        if _ui2form.hWnd <> nil then
+          _ui2form.main.Move(_ui2form.hWnd, 0, 0, lp bit and 0xffff, lp >> 16);
+        end if;
+    end case;
+  end if;
+end fun;
 
 class Ui2Form = BaseForm()
   var main;
+  var onReadyHook = nil;
+  var _readyFn = nil;
+  var _wv2ready      = false;
   var _compress         = false;
   var _compressMinSize  = 512;
-
-  @libwv2dll.getapi('Init', 'c:i').call(onEvent.@toCallback(this, 'iiii:i'));
 
   // ---------- Build the full send block (4-byte length header) ----------
   fun _buildBlock(data)
@@ -69,23 +89,34 @@ class Ui2Form = BaseForm()
   end fun;
 
   fun onEvent(hwnd, msg, wParam, lParam)
-    result = false; ?, 'onEvent'; ?. msg;
+    result = false;
     case msg is
       when MSG_ERROR do ?. 'WV2 error: ' & lParam;
       when MSG_CREATED do
-        this.onReady();
-        user32.getapi('SetParent', 'ii:i').call(this.hWnd, this.main.hWnd);
+        if this.onReadyHook <> nil then this.onReadyHook(); end if;
+        user32.getapi('SetParent', 'ii:i').call(this.hWnd, this.main.f.hwnd());
         this.ShowMax();
       when MSG_TITLE do
-        var cap = ' '.x(lParam);
-        wParam.move(cap.toNum(-1), lParam);
-        this.main.setCaption(cap);
+        var cap = ' '.x(4096);
+        var cn = 'libwv2.dll'.getapi('Wv2Take', 'si:i').call(cap, 4096);
+        if cn > 0 then
+          this.main.setCaption(cap.substr(0, cn));
+        end if;
       when MSG_BINARY do
-        var payload = this._unpackBlock(wParam, lParam);
-        if payload <> '' then
+        // The payload lives in the DLL queue; lParam is its index.
+        var buf = ' '.x(65536);
+        var n = 'libwv2.dll'.getapi('Wv2Take', 'si:i').call(buf, 65536);
+        if n > 4 then
+          // strip the 4-byte length header added by _buildBlock
+          var payload = buf.substr(4, n - 4);
           if this.dispatcher <> nil then
             try
-              this.dispatcher.process(payload);
+              var obj = payload.getJson(fd: true);
+              if (obj <> nil) and (obj.type = 'fRET') then
+                this.dispatcher.handleFret(payload);
+              else
+                this.dispatcher.process(payload);
+              end if;
             except
               ?. '$@ @ $@@()'.eval();
             end try;
@@ -110,13 +141,19 @@ class Ui2Form = BaseForm()
   end fun;
 
   fun Show(main)
-    this.main = main or Form(caption, onMsg: onMainMsg.@toCallback(this, 'iiii:i', true));
-    this.main.show();
-    this.hWnd = @libwv2dll.getapi('Show', 'i:i').call(this.main.hWnd);
+    _ui2form = this;
+    this._readyFn = this.onReady;
+    this.main = main or Form(caption, onMsg: Ui2WndProc.@toCallback(nil, 'iiii:i', true));
+    this.main.f.show();
+    // The WebView2 loader must be created before the native window, and the
+    // form (this.main) must exist before Init can fire its callbacks.
+    @libwv2dll.getapi('Init', 'c:i').call(onEvent.@toCallback(this, 'iiii:i', true, thread: true));
+    _wv2ready = true;
+    this.hWnd = @libwv2dll.getapi('Show', 'i:i').call(this.main.f.hwnd());
     if this.dispatcher <> nil then
       var self = this;
       this.dispatcher.setSendRaw( data -> self.PostData(data) );
-      this.dispatcher.setSendFCAL( (data, maxRetSize) -> self.PostData(data, maxRetSize) );
+      this.dispatcher.setSendFCAL( (data, maxRetSize) -> self.CallJSViaScript(data) );
       this.onInitDispatch?(this.dispatcher);
     end if;
   end fun;
@@ -131,6 +168,13 @@ class Ui2Form = BaseForm()
   // Send a payload, with an optional negative maxRetSize for the fCAL response buffer
   fun PostData(data, maxRetSize)
     var block = this._buildBlock(data);
+    // jCAL replies travel as a framed block. The native shared-buffer path is
+    // unreliable in this build, so hand the block to the page via ExecScript.
+    if maxRetSize = nil or maxRetSize <= 0 then
+      var b64 = Str2Base64(block);
+      this.ExecScript('window.__funRecvBytes("' & b64 & '")');
+      return;
+    end if;
     var len = block.length();
     if maxRetSize > 0 then
       len = max(len, maxRetSize) * -1;
@@ -142,11 +186,23 @@ class Ui2Form = BaseForm()
     @libwv2dll.getapi('ExecScript', 's:i').call(script);
   end fun;
 
+  // fCAL: hand the framed call to the page; the page replies with a fRET block.
+  fun CallJSViaScript(data)
+    var block = this._buildBlock(data);
+    var b64 = Str2Base64(block);
+    this.ExecScript('window.__funRecvFCAL("' & b64 & '")');
+    result = 1;
+  end fun;
+
   fun OnClose()
     if this.hWnd then
       @libwv2dll.getapi('Close', ':i').call();
     end if;
-    @libwv2dll.getapi('Free', ':i').call();
+    if _wv2ready then
+      @libwv2dll.getapi('Free', ':i').call();
+      _wv2ready = false;
+    end if;
+    base.OnClose();
   end fun;
 
   fun onMessage(hwnd, message, wParam, lParam) end fun;
@@ -155,11 +211,14 @@ class Ui2Form = BaseForm()
     try
       case message is
         when 5 do // WM_SIZE
-          this.main.Move(this.hWnd, 0, 0, lParam bit and 0xffff, lParam >> 16);
+          if this.hWnd <> nil then
+            this.main.Move(this.hWnd, 0, 0, lParam bit and 0xffff, lParam >> 16);
+          end if;
         when 0x10 do // WM_CLOSE
           this.OnClose();
         when WMX_Async do
-          result = onAsyncMsg(hwnd, message, wParam, lParam);
+          // Events from libwv2 arrive as window messages (wParam = message id).
+          result = this.onEvent(hwnd, wParam, lParam, 0);
         else
           result = this.onMessage(hwnd, message, wParam, lParam);
       end case;

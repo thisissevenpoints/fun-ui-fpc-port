@@ -121,7 +121,7 @@
     }
 
     const fdStr = buildFD('jCAL', id, name, args, timeout);
-    const gbkBytes = new TextEncoder('gbk').encode(fdStr);
+    const gbkBytes = new TextEncoder().encode(fdStr);
     const block = await buildBlock(gbkBytes);
     const base64 = btoa(String.fromCharCode(...block));
     chrome.webview.postMessage('B64:' + base64);
@@ -139,7 +139,7 @@
     const reqData = await unpackBlock(new Uint8Array(buf));
     if (!reqData) return;
 
-    const msg = FD.parse(reqData, 'gbk');
+    const msg = FD.parse(reqData, 'utf-8');
     if (!msg || msg.type !== 'fCAL') return;
 
     const { name, args } = msg;
@@ -150,7 +150,7 @@
     } else { err = true; val = 'method not found: ' + name; }
 
     const fretPayload = FD.stringify({ type: 'fRET', id: msg.id, val, err });
-    const fretBytes = new TextEncoder('gbk').encode(fretPayload);
+    const fretBytes = new TextEncoder().encode(fretPayload);
     const fretBlock = await buildBlock(fretBytes);
 
     const dst = new Uint8Array(buf);
@@ -163,22 +163,11 @@
   }
 
   // ---------- Receive ----------
-  window.chrome.webview.addEventListener('sharedbufferreceived', async (e) => {
-    const extra = e.additionalData;
-    const buf = e.getBuffer();
-    if (!buf) return;
-
-    // fCAL channel
-    if (extra && /^\d+$/.test(extra)) {
-      return handleFCAL(extra, buf);
-    }
-
-    // jRET channel
-    const copy = new Uint8Array(buf).slice();
+  async function handleJRETBytes(bytes) {
+    const copy = new Uint8Array(bytes).slice();
     const msgData = await unpackBlock(copy);
     if (!msgData) return;
-
-    const msg = FD.parse(msgData, 'gbk');
+    const msg = FD.parse(msgData, 'utf-8');
     if (msg && /^jR(ET|et)$/.test(msg.type)) {
       const { id, val, err } = msg;
       const cb = callbacks[id];
@@ -188,7 +177,49 @@
         cb(val, err);
       }
     }
+  }
+
+  window.chrome.webview.addEventListener('sharedbufferreceived', async (e) => {
+    const extra = e.additionalData;
+    const buf = e.getBuffer();
+    if (!buf) return;
+    if (extra && /^\d+$/.test(extra)) {
+      return handleFCAL(extra, buf);
+    }
+    return handleJRETBytes(buf);
   });
+
+  // Alternative Fun -> JS channel used when the host cannot post a shared
+  // buffer (e.g. the FreePascal libwv2 build): data arrives base64-encoded.
+  // Fun -> JS call (alternative channel, base64 framed block). The reply is
+  // sent back through the normal B64 jCAL channel and routed by type === 'fRET'.
+  window.__funRecvFCAL = async function (b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const reqData = await unpackBlock(bytes);
+    if (!reqData) return;
+    const msg = FD.parse(reqData, 'utf-8');
+    if (!msg || msg.type !== 'fCAL') return;
+    const handler = window.__fdDispatcher.getHandler(msg.name);
+    let err = false, val;
+    if (handler) {
+      try { val = await handler(msg.args); } catch (e) { err = true; val = e.message; }
+    } else { err = true; val = 'method not found: ' + msg.name; }
+    const fretPayload = FD.stringify({ type: 'fRET', id: msg.id, val, err });
+    const fretBytes = new TextEncoder().encode(fretPayload);
+    const fretBlock = await buildBlock(fretBytes);
+    let fb64 = '';
+    for (let i = 0; i < fretBlock.length; i++) fb64 += String.fromCharCode(fretBlock[i]);
+    chrome.webview.postMessage('B64:' + btoa(fb64));
+  };
+
+  window.__funRecvBytes = function (b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return handleJRETBytes(bytes);
+  };
 
   // ---------- Public API ----------
   window.Fun = function (first, ...rest) {

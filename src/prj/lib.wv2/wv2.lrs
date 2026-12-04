@@ -1,0 +1,15 @@
+LazarusResources.Add('TWebBrowserForm','FORMDATA',[
+  'TPF0'#15'TWebBrowserForm'#14'WebBrowserForm'#11'BorderStyle'#7#6'bsNone'#5'C'
+  +'olor'#7#9'clBtnFace'#12'Font.Charset'#7#15'DEFAULT_CHARSET'#10'Font.Color'#7
+  +#12'clWindowText'#11'Font.Height'#2#244#9'Font.Name'#6#8'Segoe UI'#10'Font.S'
+  +'tyle'#11#0#7'OnClose'#7#9'FormClose'#6'OnShow'#7#8'FormShow'#8'OnCreate'#7
+  +#10'FormCreate'#10'TextHeight'#2#15#0#15'TWVWindowParent'#15'WVWindowParent1'
+  +#5'Align'#7#8'alClient'#7'TabStop'#9#8'TabOrder'#2#0#7'Browser'#7#10'WVBrows'
+  +'er1'#0#0#6'TTimer'#6'Timer1'#7'Enabled'#8#8'Interval'#3','#1#7'OnTimer'#7#11
+  +'Timer1Timer'#0#0#10'TWVBrowser'#10'WVBrowser1'#10'DefaultURL'#6#0#30'Target'
+  +'CompatibleBrowserVersion'#6#12'95.0.1020.44&AllowSingleSignOnUsingOSPrimary'
+  +'Account'#8#21'OnInitializationError'#7#29'WVBrowser1InitializationError'#14
+  +'OnAfterCreated'#7#22'WVBrowser1AfterCreated'#22'OnDocumentTitleChanged'#7#30
+  +'WVBrowser1DocumentTitleChanged'#20'OnWebMessageReceived'#7#28'WVBrowser1Web'
+  +'MessageReceived'#0#0#0
+]);

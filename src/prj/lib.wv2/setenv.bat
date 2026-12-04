@@ -30,7 +30,8 @@ rem ============================================================
 rem --- Fun language checkout (the sibling `fun` repository) ---
 rem     The Fun-side libraries in fun/lib expect the standard
 rem     Fun runtime and its lib/ folder on the module path.
-if not defined FUN_ROOT set "FUN_ROOT=%~dp0..\..\..\..\fun"
+rem     On this machine the runtime lives in fun-env\ (fun.exe + lib\).
+if not defined FUN_ROOT set "FUN_ROOT=%~dp0..\..\..\.."
 for %%I in ("%FUN_ROOT%") do set "FUN_ROOT=%%~fI"
 
 rem --- Delphi 2006 (used by make-2006.bat) ---

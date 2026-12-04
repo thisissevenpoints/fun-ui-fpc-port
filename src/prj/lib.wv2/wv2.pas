@@ -84,7 +84,9 @@ const
 
 implementation
 
-{$R *.dfm}
+{$IFNDEF FPC}{$R *.dfm}{$ENDIF}
+uses
+  LResources;
 
 const
   MAX_BUFFER_SIZE = 16 * 1024 * 1024;
@@ -371,5 +373,8 @@ begin
   if WVBrowser1 <> nil then
     WVBrowser1.NotifyParentWindowPositionChanged;
 end;
+
+initialization
+  {$I wv2.lrs}
 
 end.
