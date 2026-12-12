@@ -164,6 +164,16 @@ begin
   Result := 0;
 end;
 
+function Wv2SetNotify(hwnd: Integer): Integer; stdcall;
+begin
+  FNotifyWnd := hwnd;
+end;
+
+function Wv2NotifyWnd: Integer; stdcall;
+begin
+  Result := NativeInt(FNotifyWnd);
+end;
+
 function Wv2CbCount: Integer; stdcall;
 begin
   Result := FCallbackCount;
@@ -183,7 +193,7 @@ begin
 end;
 
 exports
-  Init, Free, Show, Navigate, PostData, ExecScript, Close, Wv2Status, Wv2Pump, Wv2CbCount, Wv2Take;
+  Init, Free, Show, Navigate, PostData, ExecScript, Close, Wv2Status, Wv2Pump, Wv2CbCount, Wv2Take, Wv2NotifyWnd, Wv2SetNotify;
 
 begin
   LogEvt('dll begin');
